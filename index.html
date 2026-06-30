@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的物資管家</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2897/2897832.png">
+    
+    <style>
+        :root {
+            --primary: #4a6fa5;
+            --danger: #e63946;
+            --warning: #ffb703;
+            --success: #2a9d8f;
+            --bg: #f8f9fa;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            margin: 0;
+            padding: 15px;
+            color: #333;
+        }
+        h2 { text-align: center; color: var(--primary); margin-top: 10px; }
+        .card {
+            background: white;
+            padding: 15px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            margin-bottom: 20px;
+        }
+        .form-group { margin-bottom: 12px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px; }
+        input {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px; /* 防止 iOS 自動放大 */
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:active { opacity: 0.9; }
+        .item-list { display: flex; flex-direction: column; gap: 10px; }
+        .item-card {
+            background: white;
+            padding: 12px;
+            border-radius: 8px;
+            border-left: 5px solid var(--success);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+            position: relative;
+        }
+        .item-card.low-stock { border-left-color: var(--warning); background-color: #fffbeb; }
+        .item-card.expired { border-left-color: var(--danger); background-color: #ffebe6; }
+        .item-header { display: flex; justify-content: space-between; font-weight: bold; font-size: 16px; }
+        .item-details { font-size: 13px; color: #666; margin-top: 5px; }
+        .badge {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: white;
+            font-size: 11px;
+            font-weight: bold;
+            margin-left: 5px;
+        }
+        .badge.danger { background: var(--danger); }
+        .badge.warning { background: var(--warning); color: #333; }
+        .btn-delete {
+            position: absolute;
+            right: 12px;
+            bottom: 12px;
+            background: #999;
+            width: auto;
+            padding: 5px 10px;
+            font-size: 12px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>📦 物資存貨管家</h2>
+
+    <div class="card">
+        <div class="form-group">
+            <label>物資名稱</label>
+            <input type="text" id="name" placeholder="例如：鮮奶、口罩">
+        </div>
+        <div class="form-group" style="display: flex; gap: 10px;">
+            <div style="flex: 1;">
+                <label>目前數量</label>
+                <input type="number" id="qty" value="1">
+            </div>
+            <div style="flex: 1;">
+                <label>最低存放量警告</label>
+                <input type="number" id="minQty" value="2">
+            </div>
+        </div>
+        <div class="form-group">
+            <label>到期日 (選填)</label>
+            <input type="date" id="expiry">
+        </div>
+        <button onclick="addItem()">➕ 新增物資</button>
+    </div>
+
+    <h3>📋 現有物資清單</h3>
+    <div class="item-list" id="itemList"></div>
+
+    <script>
+        // 程式初始化：從瀏覽器儲存空間讀取資料，若無則為空陣列
+        let items = JSON.parse(localStorage.getItem('my_inventory')) || [];
+
+        function renderItems() {
+            const listEl = document.getElementById('itemList');
+            listEl.innerHTML = '';
+            
+            const today = new Date();
+            today.setHours(0,0,0,0);
+
+            items.forEach((item, index) => {
+                let isLow = parseInt(item.qty) <= parseInt(item.minQty);
+                let isExpired = false;
+                let isNearExpiry = false;
+                let dateStr = "未設定";
+
+                if (item.expiry) {
+                    const expDate = new Date(item.expiry);
+                    expDate.setHours(0,0,0,0);
+                    dateStr = item.expiry;
+
+                    const diffTime = expDate - today;
+                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+                    if (diffDays <= 0) {
+                        isExpired = true;
+                    } else if (diffDays <= 7) {
+                        isNearExpiry = true;
+                    }
+                }
+
+                // 判斷樣式
+                let cardClass = 'item-card';
+                let statusBadge = '';
+
+                if (isExpired) {
+                    cardClass += ' expired';
+                    statusBadge += '<span class="badge danger">已過期</span>';
+                } else if (isNearExpiry) {
+                    cardClass += ' warning';
+                    statusBadge += '<span class="badge warning">即將到期</span>';
+                }
+
+                if (isLow) {
+                    cardClass += ' low-stock';
+                    statusBadge += '<span class="badge warning">庫存偏低</span>';
+                }
+
+                listEl.innerHTML += `
+                    <div class="${cardClass}">
+                        <div class="item-header">
+                            <span>${item.name}</span>
+                            <span>${item.qty} 件</span>
+                        </div>
+                        <div class="item-details">
+                            到期日：${dateStr} (低存量警告線：${item.minQty} 件)
+                            <br>${statusBadge}
+                        </div>
+                        <button class="btn-delete" onclick="deleteItem(${index})">刪除</button>
+                    </div>
+                `;
+            });
+        }
+
+        function addItem() {
+            const name = document.getElementById('name').value.trim();
+            const qty = document.getElementById('qty').value;
+            const minQty = document.getElementById('minQty').value;
+            const expiry = document.getElementById('expiry').value;
+
+            if (!name) {
+                alert('請輸入物資名稱！');
+                return;
+            }
+
+            items.push({ name, qty, minQty, expiry });
+            saveAndRender();
+
+            // 清空輸入框
+            document.getElementById('name').value = '';
+            document.getElementById('qty').value = '1';
+            document.getElementById('expiry').value = '';
+        }
+
+        function deleteItem(index) {
+            if(confirm('確定要刪除這項物資嗎？')) {
+                items.splice(index, 1);
+                saveAndRender();
+            }
+        }
+
+        function saveAndRender() {
+            localStorage.setItem('my_inventory', JSON.stringify(items));
+            renderItems();
+        }
+
+        // 首次載入畫面
+        renderItems();
+    </script>
+</body>
+</html>
